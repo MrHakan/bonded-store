@@ -1,5 +1,8 @@
 # Bonded Store Tracker
 
+[![Downloads](https://img.shields.io/github/downloads/MrHakan/bonded-store/total?style=for-the-badge&logo=github&label=downloads&color=64748b)](https://github.com/MrHakan/bonded-store/releases)
+[![Latest release](https://img.shields.io/github/v/release/MrHakan/bonded-store?style=for-the-badge&include_prereleases&label=release&color=1f2937)](https://github.com/MrHakan/bonded-store/releases/latest)
+
 A slop chest / bonded store on a phone. Add the people, keep the stock, sell to
 the crew, and pull a report of who bought what — with a unique QR label for
 every product so a sale is one scan.
