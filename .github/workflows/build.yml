@@ -53,19 +53,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
-
-      - uses: android-actions/setup-android@v3
 
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
 
+      # The runner comes with the SDK, so nothing else has to set it up. An action
+      # used to, until it asked Google for a package that no longer exists.
       - name: Install the SDK pieces the build needs
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
 
       # A called workflow sees the caller's event, so a tag, a published
       # release and a branch push are all still told apart here.
