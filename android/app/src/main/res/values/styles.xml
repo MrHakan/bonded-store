@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The web app paints its own chrome; the shell just has to not flash white. -->
-    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/abyss</item>
-        <item name="android:statusBarColor">@color/hull</item>
-        <item name="android:navigationBarColor">@color/hull</item>
+    <!-- The page paints its own chrome and colours the bars through the bridge.
+         This only covers the moment before it loads. Light and dark are separate
+         styles because that is how a WebView learns which one the phone is in. -->
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bulkhead</item>
+        <item name="android:statusBarColor">@color/bulkhead</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <!-- Android 7 draws white navigation icons only, so keep them on ink -->
+        <item name="android:navigationBarColor">@color/ink</item>
     </style>
 </resources>

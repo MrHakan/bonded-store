@@ -1,149 +1,107 @@
-# Bonded Store Tracker
+# Bonded Store
 
 [![Downloads](https://img.shields.io/github/downloads/MrHakan/bonded-store/total?style=for-the-badge&logo=github&label=downloads&color=64748b)](https://github.com/MrHakan/bonded-store/releases)
 [![Latest release](https://img.shields.io/github/v/release/MrHakan/bonded-store?style=for-the-badge&include_prereleases&label=release&color=1f2937)](https://github.com/MrHakan/bonded-store/releases/latest)
 
-A slop chest / bonded store on a phone. Add the people, keep the stock, sell to
-the crew, and pull a report of who bought what — with a unique QR label for
-every product so a sale is one scan.
+A slop chest on a phone. Add the crew, keep the stock, sell by name, and close the
+month with every dollar accounted for. It never needs a network.
 
-Built to sit alongside **CREW DATA MASTER** in `MrHakan/SHIP-STUFF`: same
-bridge-console look, same UTC-only, offline-first habits.
+![Sell, stock, one person's month, and the account](docs/screens.png)
 
-```
-Sell      who is buying, what, how many — one screen, three taps
-Stock     prices, quantities, what the shelf is worth, QR labels
-People    add, edit, sign off, delete
-Report    this month and every month before it, per person, in UTC
-```
+Built to feed **CREW DATA MASTER** in `MrHakan/SHIP-STUFF`, which prints the
+deductions.
 
-## Four screens, nothing else
+## Using it
 
-**Sell** — pick the person, pick the product (or scan its label), set the
-quantity, add. Stock comes down as the sale goes on. The list underneath is
-what that person has bought this month, newest first.
+**Sell.** Choose who is buying, tap what they want, charge it. Or scan labels one
+after another. The name is on the button, because charging the wrong person is the
+one mistake here that costs somebody money. If it happens, **Undo** puts the basket
+back.
 
-**Stock** — three numbers at the top: what the shelf is worth, what has sold
-this month, what cash the account should be holding. One line under them shows
-what last month left behind — cash and item worth — and opens the month sheet
-where those figures, the restocking spend and **Close month** live. Then the
-product list: tap a row to edit price or quantity, tap the QR button for that
-product's label, or **QR labels** to print the whole sheet.
+**Stock.** What is on the shelf and what it is worth. Tap a product to receive a
+delivery, recount it, print its label, or see everything that ever moved it.
 
-**People** — the personnel list. Add, edit, sign off, delete.
-*Sign off is not delete*: they stay on the list, greyed at the bottom, until the
+**People.** The crew. *Signing off is not deleting*: they stay on the list until the
 month is closed, because what they bought is still coming off the final wage.
-**MASTER ENTERTAINMENT** sits below as a fixed ship account — it can never be
-deleted and is always available to sell to.
+**MASTER ENTERTAINMENT** is always there and cannot be removed.
 
-**Report** — pick a month; every month that has sales stays in the list, so last
-month, and the month before that, are always one tap away. Totals split three
-ways (sold in total, charged to crew, issued to Master Entertainment), then
-every person — Master Entertainment first — with what they spent. Tap a person
-to see each purchase with its **UTC date and time**.
+**Month.** What was sold, to whom, and the account. Any month that ever had a sale
+stays in the list.
 
-## Moving a purchase to Master Entertainment
+All times are UTC. The ship crosses zones, and a sale must not change month because
+the clocks went back.
 
-In a person's report detail, each line carries a **→ ENT** button, and there is
-**Move everything to Master Ent.** for the whole month at once. The line moves
-off the crew member's account and onto the ship's — the stock is untouched,
-because the goods left the store either way. The moved line remembers where it
-came from and can be sent back with **↩ BACK**.
-
-## The QR codes
-
-Every product gets an id the moment it is created, and never gets another one.
-The label encodes:
-
-```
-BS1|<product id>|<code>|<name>|<price>
-```
-
-so a generic phone scanner shows the crew a readable line, while the app reads
-the id. Renaming a product or changing its price does not invalidate a label
-already stuck on a shelf.
-
-The QR encoder is written into the page — byte mode, error-correction level M,
-versions 1–10 (up to 213 characters). No library, no CDN, no network: it draws
-the same on a ship with the aerial disconnected as it does anywhere else.
-
-## Month end
-
-**Close month** carries the cash in hand and the stock worth into the next month
-as its two opening figures, and drops anyone who has signed off. Sales are never
-deleted — old months keep reporting exactly what they reported at the time.
+## The account
 
 ```
 cash in hand = cash carried in + charged to crew − spent restocking
 ```
 
-Master entertainment is stock issued on the Master's account, so it is reported
-separately and never counted as cash taken.
+Master Entertainment is stock issued on the Master's account. It is reported
+separately and never counted as cash. To move something there, open the person,
+tick the lines, and move them. Stock does not change, because the goods left the
+store either way, and the line can be sent back.
+
+**Closing a month** carries its cash and stock worth into the next one, and takes
+anyone who signed off that month off the list.
+
+- It can be done late. September closed on 3 October closes at September's figures.
+- It can be done early. Whatever is sold after that goes on the next month's account,
+  still stamped with the day it really happened.
+- A closed month is locked. Reopen it to change a line, then close it again.
+
+## QR labels
+
+Every product gets an id when it is created and keeps it for good. The label says:
+
+```
+BS1|<product id>|<code>|<name>|<price>
+```
+
+An ordinary scanner shows a person something readable, and the app reads the id. So
+a new name or price does not spoil a label that is already on the shelf.
 
 ## Where the data lives
 
-On Android the record is a file the app owns:
+On Android the ledger is a file the app owns:
 
 ```
-<app files>/data/state.json          the ledger — written whole, atomically
-<app files>/data/backups/            a rolling copy, at most one per 10 min, 20 kept
+<app files>/data/state.json     written whole, on every change
+<app files>/data/backups/       the last 20 copies, one a day for a month, one a month for a year
 ```
 
-Each save writes a temporary file, flushes it to disk, then renames it over
-`state.json`. A rename either replaces the file completely or does nothing, so a
-crash or a flat battery can cost the newest edit but never the ledger.
+Each save writes a temporary file, flushes it, then renames it over the old one, so
+a crash or a flat battery can never leave half a ledger. If the file ever will not
+read, it is set aside rather than overwritten, and the last good copy opens with a
+notice saying so.
 
-The page's own `localStorage` is kept as a mirror, not the record. That
-distinction matters: WebView storage is a cache the system is allowed to clear —
-clear the app's data, run low on space, reinstall, and it is gone. On startup the
-file wins if it exists; if it does not but browser storage does, that data is
-lifted into the file straight away, so upgrading from an older build loses
-nothing. A pending save is flushed when the app goes to the background, because
-Android kills a backgrounded WebView without warning.
+**Settings → Save a backup file** writes everything as JSON and hands it to the share
+sheet. Do it at every month end: the phone's own copies go when the phone does.
+**Restore** takes a file, or any of the phone's own copies.
 
-Opened in a desktop browser there is no file — `localStorage` is all there is,
-and **Backup / restore** says so plainly. Take backups there.
-
-`Ledger.java` deliberately has no Android imports so it can be tested on a plain
-JVM; `gradle test` runs those 13 tests, and CI runs them before it packages
-anything.
+In a desktop browser there is no file, only that browser's storage, and the app says
+so.
 
 ## Sending a month to CREW DATA MASTER
 
-The ship PC's slop chest lives in **CREW DATA MASTER**, and it is what prints
-the deductions sheet and the slop chest report. **Report → Send to Crew Data
-Master** hands it a month in the same `slopx` payload `slop-mobile.html`
-produces, so on the ship PC it goes in through **Slop Chest · Sales → Import
-phone entries** — paste the code, or load the file.
-
-What travels:
+**Month → To Crew Data Master** hands over the same `slopx` payload
+`slop-mobile.html` produces. On the ship PC: **Slop Chest · Sales → Import phone
+entries**, then load the file or paste the code.
 
 | here | there |
 |---|---|
 | crew purchase | `entries[<crew no>] = [product, qty, UTC time]` |
 | Master Entertainment | `ent = [item, qty, price, note, UTC time]` |
-| a moved line | its note says where it came from |
-| the product list | name, unit, price, and the QR code as the SKU |
+| the product list | name, unit, price, and the code as the SKU |
 
-**People are matched by crew number.** Anyone without one is held back rather
-than filed under a number that does not exist, and the screen names them. Give
-them a number on the People screen and their lines go with the next send.
+**The ship PC adds what it receives. It does not reconcile.** Sending a line twice
+charges the crew twice, so each line records when it went and only unsent lines go.
+If a send never arrived, **It never arrived** puts it back in the queue.
 
-**The ship PC adds what it receives, it does not reconcile.** Sending the same
-lines twice charges the crew twice. So every line records when it was sent and
-only unsent lines go by default; sending a whole month again is possible, behind
-a warning that says how many lines would be charged a second time.
+**People are matched by crew number.** A line stays on the phone, with the reason,
+when its buyer has no number, or shares one with somebody else on the list.
 
-Prices for products the ship PC already knows come from *its* catalog, not this
-one — the format carries no price on crew lines. Master entertainment lines do
-carry their price.
-
-## Getting data off the phone
-
-**Export month as CSV** writes the month's lines — UTC date, UTC time, account,
-rank, product, code, quantity, unit price, amount — plus the account summary.
-**Backup / restore** writes the whole database as JSON, and restores from
-pasted backup text. Both go through the Android share sheet.
+Crew lines carry no price, so the ship PC uses its own catalogue for them.
 
 ## Releasing a new version
 
@@ -182,15 +140,19 @@ build installs over any older one whichever tag it came from.
 Every ordinary push builds and checks an APK too — **Actions → Build APK →
 `bonded-store-apk`** — it is just not published.
 
-Each build verifies that the page inside the APK is byte-for-byte `app/index.html`,
-that the APK is signed, and that its version matches the tag. Any of those
-failing fails the build.
+Each build runs the tests, then verifies that everything in `app/` is in the APK
+byte for byte, that the APK is signed, and that its version matches the tag. Any
+of those failing fails the build. Branch builds also start the APK on Android 7
+and Android 14 emulators, over a version 1 ledger, and keep the screenshots.
+
+**Write the version's section in `CHANGELOG.md` before tagging.** The release
+notes are taken from it.
 
 The build itself lives in one place, `build.yml`, which both workflows call:
 
 ```
 build.yml     test, build, verify, upload   (called, never triggered on its own)
-android.yml   every push                    -> build.yml
+android.yml   every push                    -> build.yml, then try it on two Androids
 release.yml   the release tag or a version  -> build.yml, then attach the APK
 ```
 
@@ -227,40 +189,49 @@ Never commit `bonded-store.jks` — this repository is public. Until the secrets
 exist the workflow still builds, but it warns, and the release notes say the APK
 is debug-signed and cannot upgrade an earlier install.
 
-## Building it yourself
+## Building and testing
 
-With the Android SDK installed:
+The app is plain files with no build step. Open `app/index.html` in a browser to try
+a change.
 
 ```sh
+npm ci
+npm test              # ledger rules, QR labels, old-WebView support
+npm run test:app      # the screens, in the Chrome you have
+
 cd android
-gradle assembleRelease      # -> app/build/outputs/apk/release/app-release.apk
+gradle testDebugUnitTest assembleRelease   # needs the Android SDK
 ```
 
-Install with `adb install -r app-release.apk`, or copy the file to the phone and
-open it (Android will ask you to allow installing from that source). Add
-`-PappVersionName=1.2.3 -PappVersionCode=10203` to stamp a version; without a
-keystore in the environment the build falls back to the debug key.
-
-## Layout
+The APK lands in `android/app/build/outputs/apk/release/`. Without a keystore in the
+environment it is signed with the debug key, and will not install over a real
+release.
 
 ```
-app/index.html      the whole application — UI, ledger, QR encoder
-android/            a WebView shell; the only Java is origin, print, share, back
-.github/workflows/  builds the APK and checks the packaged page matches app/
+app/js/book.js       every rule about money and stock; no DOM, no clock, no storage
+app/js/disk.js       where the ledger is kept, and what to do when it will not read
+app/js/qr.js         the label encoder
+app/js/ui.js         sheet, questions, toast, tally marks
+app/js/screens.js    the four screens
+app/js/scan.js       the camera
+app/js/main.js       what each button does
+android/             a WebView shell: the ledger file, printing, sharing, the camera
+tests/               and tests/on-device.sh, which CI runs on real Androids
 ```
 
-`app/index.html` also opens straight in a desktop browser, which is the quickest
-way to try a change. The Android build copies it in — there is no second copy to
-keep in step, and CI fails if the packaged page ever differs from the source.
+**Android 7 is the floor, and its own WebView is Chrome 51.** A phone that never goes
+online still has it, so the page is ES2015 with no grid, flex gap or sticky. `npm test`
+fails on anything newer.
 
-## What the app is allowed to do
+## What the app may do
 
-`CAMERA`, and only for reading a product label. There is **no INTERNET
-permission** — the app cannot phone home, and the data never leaves the device
-except through a file you share yourself. The ledger lives in the WebView's own
-storage; the page is served from `https://appassets.androidplatform.net` rather
-than `file://`, which is what makes that storage (and the camera) work at all.
+`CAMERA`, for reading labels, asked for the first time you scan. There is **no
+INTERNET permission**, so the app itself cannot send anything anywhere. The ledger
+leaves the phone in two ways only: a file you share, and Android's own phone backup,
+if it is turned on in the phone's settings.
 
-## Requirements
+## Licence
 
-Android 7.0 (API 24) or newer.
+CC0. Two things inside have their own: [jsQR](https://github.com/cozmo/jsQR)
+(Apache 2.0), which reads labels on phones with no barcode reader, and the
+[Barlow](https://github.com/jpt/barlow) typeface (SIL Open Font License).

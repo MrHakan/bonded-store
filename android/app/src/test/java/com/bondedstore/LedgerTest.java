@@ -128,4 +128,69 @@ public class LedgerTest {
         assertTrue(info, info.contains("\"mode\":\"file\""));
         assertTrue(info, info.contains("\"bytes\":10"));
     }
+
+    /* ---------- the copies have to be reachable, and reach back far enough ---------- */
+
+    /** A ledger whose clock the test sets. */
+    private static class Clocked extends Ledger {
+        long at;
+        Clocked(File base, long start) { super(base); at = start; }
+        @Override long now() { return at; }
+    }
+    private static final long MIN = 60_000L, DAY = 24 * 60 * MIN;
+    private static final long SEP_1 = 1_788_220_800_000L;            // 2026-09-01T00:00:00Z
+
+    /** Twenty copies ten minutes apart is three hours. A mistake is often older. */
+    @Test public void backupsReachBackWeeksNotHours() throws Exception {
+        Clocked l = new Clocked(tmp("l"), SEP_1);
+        for (int day = 0; day < 20; day++) {
+            for (int i = 0; i < 12; i++) {
+                l.at = SEP_1 + day * DAY + i * 11 * MIN;
+                assertTrue(l.save("{\"day\":" + day + ",\"i\":" + i + "}"));
+            }
+        }
+        String all = l.listBackups();
+        String first = all.substring(all.lastIndexOf("\"name\":\"") + 8, all.lastIndexOf("\",\"at\""));
+        assertTrue("the oldest copy should be from the first day: " + first, first.startsWith("state-20260901"));
+        int n = l.backupDir().listFiles().length;
+        assertTrue("and still be thinned, not 240 of them: " + n, n <= Ledger.KEEP_BACKUPS + Ledger.KEEP_DAYS);
+    }
+
+    @Test public void aBackupCanBeListedAndReadBack() throws Exception {
+        Clocked l = new Clocked(tmp("l"), SEP_1);
+        l.save("{\"n\":\"Ş1\"}");
+        l.at += 11 * MIN;
+        l.save("{\"n\":\"Ş2\"}");                    // the first version is copied before this lands
+        assertTrue(l.listBackups(), l.listBackups().contains("\"name\":\"state-20260901-001100.json\""));
+        assertEquals("{\"n\":\"Ş1\"}", l.loadBackup("state-20260901-001100.json"));
+    }
+
+    @Test public void backupNamesCannotLeaveTheFolder() throws Exception {
+        Ledger l = at(tmp("l"));
+        l.save("{\"secret\":1}");
+        assertEquals("", l.loadBackup("../state.json"));
+        assertEquals("", l.loadBackup("nope.json"));
+        assertEquals("", l.loadBackup(null));
+    }
+
+    /** Before a restore the present ledger is kept, however recent the last copy is. */
+    @Test public void snapshotIgnoresTheSchedule() throws Exception {
+        Clocked l = new Clocked(tmp("l"), SEP_1);
+        assertFalse("nothing to copy yet", l.snapshot());
+        l.save("{\"a\":1}");
+        assertTrue(l.snapshot());
+        l.save("{\"a\":2}");
+        assertTrue("two in the same second must not overwrite each other", l.snapshot());
+        assertEquals(2, l.backupDir().listFiles().length);
+    }
+
+    @Test public void aDamagedLedgerIsSetAsideNotOverwritten() throws Exception {
+        Clocked l = new Clocked(tmp("l"), SEP_1);
+        l.save("{\"half\":");
+        assertTrue(l.setAside());
+        assertEquals("", l.load());
+        l.save("{\"fresh\":1}");
+        File kept = new File(l.file().getParentFile(), "damaged-20260901-000000.json");
+        assertEquals("{\"half\":", Ledger.read(kept));
+    }
 }

@@ -1,0 +1,13 @@
+{
+  "name": "bonded-store",
+  "private": true,
+  "description": "Tests only. The app itself has no build step and no dependencies to install.",
+  "scripts": {
+    "test": "node --test tests/book.test.js tests/qr.test.js tests/old-webview.test.js",
+    "test:app": "node --test tests/app.test.js"
+  },
+  "devDependencies": {
+    "acorn": "8.15.0",
+    "playwright-core": "1.56.1"
+  }
+}

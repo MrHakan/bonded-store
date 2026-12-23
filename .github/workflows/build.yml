@@ -22,8 +22,27 @@ on:
         description: Release title for this build
         value: ${{ jobs.apk.outputs.title }}
 
+permissions:
+  contents: read
+
 jobs:
+  # What somebody pays, what a label says, and whether the screens work.
+  page:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Test the ledger rules, the QR labels and old-WebView support
+        run: npm test
+      - name: Test the app in a browser
+        run: npm run test:app
+
   apk:
+    needs: page
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.name }}
@@ -121,6 +140,8 @@ jobs:
         working-directory: android
         run: gradle --no-daemon testDebugUnitTest
 
+      # A tag name is somebody's text, so it reaches the shell as a variable and
+      # is never pasted into the script.
       - name: Build release APK
         working-directory: android
         env:
@@ -128,34 +149,36 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          gradle --no-daemon assembleRelease \
-            -PappVersionName=${{ steps.v.outputs.name }} \
-            -PappVersionCode=${{ steps.v.outputs.code }}
+          VERSION: ${{ steps.v.outputs.name }}
+          CODE: ${{ steps.v.outputs.code }}
+        run: gradle --no-daemon assembleRelease "-PappVersionName=$VERSION" "-PappVersionCode=$CODE"
 
       - name: Name the APK after its version
         id: apk
+        env:
+          VERSION: ${{ steps.v.outputs.name }}
         run: |
-          SRC=android/app/build/outputs/apk/release/app-release.apk
-          OUT="bonded-store-${{ steps.v.outputs.name }}.apk"
-          mv "$SRC" "$OUT"
+          OUT="bonded-store-$VERSION.apk"
+          mv android/app/build/outputs/apk/release/app-release.apk "$OUT"
           echo "path=$OUT" >> "$GITHUB_OUTPUT"
 
       # The APK is only useful if the page inside it is the page in this repo,
       # and only installable if it is actually signed.
       - name: Verify the APK
+        env:
+          APK: ${{ steps.apk.outputs.path }}
+          VERSION: ${{ steps.v.outputs.name }}
         run: |
-          unzip -p "${{ steps.apk.outputs.path }}" assets/www/index.html \
-            | sha256sum | cut -d' ' -f1 > packaged.sha
-          sha256sum app/index.html | cut -d' ' -f1 > source.sha
-          diff packaged.sha source.sha || { echo "::error::The packaged page does not match app/index.html"; exit 1; }
+          unzip -q "$APK" 'assets/www/*' -d packaged
+          diff -r app packaged/assets/www \
+            || { echo "::error::The packaged page does not match app/"; exit 1; }
 
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$BT/apksigner" verify --print-certs "${{ steps.apk.outputs.path }}"
+          "$BT/apksigner" verify --print-certs "$APK"
 
-          BADGING=$("$BT/aapt2" dump badging "${{ steps.apk.outputs.path }}" | head -1)
+          BADGING=$("$BT/aapt2" dump badging "$APK" | head -1)
           echo "$BADGING"
-          echo "$BADGING" | grep -q "versionName='${{ steps.v.outputs.name }}'" \
+          echo "$BADGING" | grep -qF "versionName='$VERSION'" \
             || { echo "::error::APK version does not match the tag"; exit 1; }
 
       - uses: actions/upload-artifact@v4

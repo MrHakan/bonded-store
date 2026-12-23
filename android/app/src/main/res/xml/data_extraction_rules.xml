@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and newer: the same, for the phone's own backup and for moving to a new phone. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="data/" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="data/" />
+    </device-transfer>
+</data-extraction-rules>

@@ -1,15 +1,22 @@
 package com.bondedstore;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.print.PrintAttributes;
 import android.print.PrintManager;
+import android.view.View;
+import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -29,14 +36,19 @@ import java.nio.charset.StandardCharsets;
 /**
  * A shell around the store. All of the app is the page in assets/www; this class
  * only gives it what a browser tab cannot do on a phone: serve itself from a
- * real origin, keep the ledger in a real file, print, and hand a file to
- * another app.
+ * real origin, keep the ledger in a real file, print, pick a file, and hand one
+ * to another app.
  */
 public class MainActivity extends android.app.Activity {
 
+    private static final int ASK_CAMERA = 11, PICK_FILE = 12;
+
     private WebView web;
     private Ledger ledger;
+    private PermissionRequest cameraWanted;            // the page's request, held while Android asks
+    private ValueCallback<Uri[]> fileWanted;
 
+    @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -44,8 +56,7 @@ public class MainActivity extends android.app.Activity {
 
         // Assets are served over https://appassets.androidplatform.net rather than
         // file://. That gives the page a secure origin, which is what localStorage
-        // and the camera both require — from file:// the store would silently
-        // forget its stock and the scanner would never start.
+        // and the camera both require.
         final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
                 .build();
@@ -53,12 +64,12 @@ public class MainActivity extends android.app.Activity {
         web = new WebView(this);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);          // the store's whole ledger lives here
+        s.setDomStorageEnabled(true);                  // the mirror; the ledger itself is a file
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setSupportZoom(false);
-        web.setBackgroundColor(0xFF06121C);
+        web.setBackgroundColor(getResources().getColor(R.color.bulkhead, getTheme()));
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -67,7 +78,17 @@ public class MainActivity extends android.app.Activity {
             }
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                return true;                    // nothing in this app leaves the app
+                return true;                           // nothing in this app leaves the app
+            }
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                // Android reclaimed the page. Every change is already in the file,
+                // so start it again instead of letting the whole app die.
+                ((ViewGroup) v.getParent()).removeView(v);
+                v.destroy();
+                web = null;
+                recreate();
+                return true;
             }
         });
 
@@ -79,28 +100,45 @@ public class MainActivity extends android.app.Activity {
                     for (String r : request.getResources()) {
                         if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) {
                             if (hasCamera()) request.grant(new String[]{r});
-                            else { askCamera(); request.deny(); }
+                            else { cameraWanted = request; askCamera(); }
                             return;
                         }
                     }
                     request.deny();
                 });
             }
+
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> done, FileChooserParams p) {
+                if (fileWanted != null) fileWanted.onReceiveValue(null);
+                fileWanted = done;
+                // Any type: a backup that came back through a chat app or a USB stick
+                // is often not labelled as JSON, and would be greyed out. The page
+                // checks what is inside before it replaces anything.
+                Intent pick = new Intent(Intent.ACTION_GET_CONTENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                try {
+                    startActivityForResult(Intent.createChooser(pick, "Choose a backup file"), PICK_FILE);
+                } catch (ActivityNotFoundException e) {
+                    fileWanted = null;
+                    Toast.makeText(MainActivity.this, "No file app on this phone", Toast.LENGTH_LONG).show();
+                    return false;
+                }
+                return true;
+            }
         });
 
         web.addJavascriptInterface(new Bridge(), "Android");
         setContentView(web);
-
-        if (!hasCamera()) askCamera();
         web.loadUrl("https://appassets.androidplatform.net/assets/www/index.html");
-
     }
 
     @Override
     public void onBackPressed() {
         // Let the page close its own sheet or scanner first; it calls
         // Android.exitApp() only when there is nothing left to dismiss.
-        web.evaluateJavascript("window.dispatchEvent(new Event('bs-back'))", null);
+        if (web != null) web.evaluateJavascript("window.dispatchEvent(new Event('bs-back'))", null);
+        else super.onBackPressed();
     }
 
     private boolean hasCamera() {
@@ -108,8 +146,28 @@ public class MainActivity extends android.app.Activity {
                 == PackageManager.PERMISSION_GRANTED;
     }
     private void askCamera() {
-        ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.CAMERA}, 11);
+        ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.CAMERA}, ASK_CAMERA);
     }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code != ASK_CAMERA || cameraWanted == null) return;
+        if (hasCamera()) cameraWanted.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+        else cameraWanted.deny();
+        cameraWanted = null;
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != PICK_FILE || fileWanted == null) return;
+        fileWanted.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+        fileWanted = null;
+    }
+
+    @Override protected void onPause()  { if (web != null) web.onPause(); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); if (web != null) web.onResume(); }
 
     @Override
     protected void onDestroy() {
@@ -120,19 +178,19 @@ public class MainActivity extends android.app.Activity {
     /** The small surface the page is allowed to reach the phone through. */
     private class Bridge {
 
-        /** Print, or "save as PDF" — the same system dialog offers both. */
+        /** Print, or "save as PDF": the same system dialog offers both. */
         @JavascriptInterface
         public void printPage() {
             runOnUiThread(() -> {
                 PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
-                if (pm == null) return;
+                if (pm == null || web == null) return;
                 pm.print("Bonded Store",
                         web.createPrintDocumentAdapter("Bonded Store"),
                         new PrintAttributes.Builder().build());
             });
         }
 
-        /** Write a CSV or backup into app storage and offer it to other apps. */
+        /** Write an export or backup into app storage and offer it to other apps. */
         @JavascriptInterface
         public void saveFile(String name, String content, String mime) {
             runOnUiThread(() -> {
@@ -151,7 +209,7 @@ public class MainActivity extends android.app.Activity {
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     startActivity(Intent.createChooser(send, "Send " + f.getName()));
                 } catch (Exception e) {
-                    Toast.makeText(MainActivity.this, "Could not save: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    Toast.makeText(MainActivity.this, "Could not save the file: " + e.getMessage(), Toast.LENGTH_LONG).show();
                 }
             });
         }
@@ -159,24 +217,50 @@ public class MainActivity extends android.app.Activity {
         @JavascriptInterface
         public void exitApp() { runOnUiThread(MainActivity.this::finish); }
 
+        /** Colour the system bars to match the page, which has a day and a night look. */
+        @JavascriptInterface
+        public void setBars(String top, String bottom, boolean darkIcons) {
+            runOnUiThread(() -> {
+                try {
+                    getWindow().setStatusBarColor(Color.parseColor(top));
+                    int flags = darkIcons ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0;
+                    // Android 7 cannot draw dark navigation icons, so its bar stays as it is.
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        getWindow().setNavigationBarColor(Color.parseColor(bottom));
+                        if (darkIcons) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                    }
+                    getWindow().getDecorView().setSystemUiVisibility(flags);
+                } catch (IllegalArgumentException e) {
+                    // An unreadable colour costs a mismatched bar, nothing more.
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String version() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (PackageManager.NameNotFoundException e) {
+                return "";
+            }
+        }
+
         /* ---------- the ledger ----------
-           WebView storage is a cache the system may clear; the month's takings
-           cannot live only there, so Ledger keeps data/state.json as the real
-           record and the page's own storage becomes a mirror of it. These run
-           on a binder thread, not the UI thread, and the file is small, so the
-           page can call them straight through. */
+           These run on a binder thread, not the UI thread, and the file is small,
+           so the page calls them straight through. The bridge has one thread, so
+           no two of them ever overlap. */
 
-        /** The stored ledger, or "" when there is none yet. */
-        @JavascriptInterface
-        public String loadState() { return ledger.load(); }
-
+        /** The stored ledger, or "" when there is none yet or it cannot be read. */
+        @JavascriptInterface public String  loadState()             { return ledger.load(); }
         /** Write the ledger. Returns false if it did not reach the disk. */
-        @JavascriptInterface
-        public boolean saveState(String json) { return ledger.save(json); }
+        @JavascriptInterface public boolean saveState(String json)  { return ledger.save(json); }
+        /** When the ledger was last written, how big it is, how many copies there are. */
+        @JavascriptInterface public String  storageInfo()           { return ledger.info(); }
 
-        /** Where the ledger lives and when it was last written. */
-        @JavascriptInterface
-        public String storageInfo() { return ledger.info(); }
+        @JavascriptInterface public String  listBackups()           { return ledger.listBackups(); }
+        @JavascriptInterface public String  loadBackup(String name) { return ledger.loadBackup(name); }
+        @JavascriptInterface public boolean snapshot()              { return ledger.snapshot(); }
+        @JavascriptInterface public boolean setAside()              { return ledger.setAside(); }
     }
 
     /** Keep a filename from the page inside the exports folder. */
