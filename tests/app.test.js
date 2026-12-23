@@ -197,6 +197,13 @@ test("a double tap on Charge does not start the next basket", async () => {
   assert.equal(await text(p, "#till"), ""); assert.equal((await p.kept()).sales.length, 22); await p.shut();
 });
 
+test("a form never takes the cursor back from a field already tapped", async () => {
+  const p = await open({ ledger: V1 }), at = () => p.evaluate(() => document.activeElement.name);
+  await p.act("go", "stock"); await p.click("#scr .pair .btn"); await p.focus("[name=price]"); await p.waitForTimeout(250); assert.equal(await at(), "price");
+  await p.act("closeSheet"); await p.act("product", "I1"); await p.act("count"); await p.focus("#ask .quiet"); await p.waitForTimeout(250);
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.act), "askNo"); await p.act("askNo"); await p.act("receiveForm"); assert.equal(await at(), "qty", "it still starts in the first field"); await p.shut();
+});
+
 /* ---------- the camera, with a real label in front of it ---------- */
 test("holding a label up adds the product, without a built-in barcode reader", async () => {
   const S = JSON.parse(V1), q = QR.encode(B.qrPayload(S.items[0])), W = 640, H = 480, s = 8, ox = (W - q.size * s) / 2 | 0, oy = (H - q.size * s) / 2 | 0;

@@ -83,7 +83,9 @@ function openSheet(view) {
   $("sheet").classList.add("open");
   paintQRs(box);
   const first = box.querySelector("[data-focus]");
-  if (first) setTimeout(() => first.focus(), 60); else box.focus({ preventScroll: true });
+  /* At once, never on a timer: a late focus lands after somebody has tapped the
+     next field, and the price is typed into the name. */
+  if (first) first.focus(); else box.focus({ preventScroll: true });
 }
 function refreshSheet() {
   if (!sheetView) return;
@@ -121,7 +123,7 @@ function ask(o) {
       <button class="btn ${o.danger ? "danger" : ""}">${esc(o.yes)}</button></div></form>`;
   $("ask").classList.add("open");
   const f = box.querySelector("input") || box.querySelector(".ask-btns button:last-child");
-  setTimeout(() => { f.focus(); if (f.select) f.select(); }, 40);
+  f.focus(); if (f.select) f.select();
   return new Promise(done => {
     askDone = v => {
       askDone = null;
