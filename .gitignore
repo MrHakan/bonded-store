@@ -15,3 +15,6 @@ keystore.b64
 # editors / OS
 .DS_Store
 *.swp
+
+# tests
+node_modules/

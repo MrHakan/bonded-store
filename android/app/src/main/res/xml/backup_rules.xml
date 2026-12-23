@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 7 to 11. Only the ledger: never the exports folder or browser storage,
+     which would come back stale next to a newer ledger. -->
+<full-backup-content>
+    <include domain="file" path="data/" />
+</full-backup-content>

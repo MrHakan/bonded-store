@@ -5,26 +5,35 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
+import java.util.TimeZone;
 
 /**
  * The store's ledger on disk.
  *
- * The WebView's own storage is a cache the system may clear — clear the app's
- * data, run low on space, reinstall, and a month's takings are gone with it. So
- * the record is this file, and the page's storage is only a mirror of it.
+ * The WebView's own storage is a cache the system may clear, and a month's
+ * takings would go with it. So the record is this file, and the page's storage
+ * is only a mirror of it.
  *
  * Deliberately free of Android imports, so the part that must not lose data can
  * be run and tested off-device.
  */
 class Ledger {
 
-    /** A backup at most this often — enough to span weeks, not one per keystroke. */
+    /** A backup at most this often, so an afternoon's edits do not make a hundred. */
     static final long BACKUP_EVERY_MS = 10 * 60 * 1000;
-    static final int  KEEP_BACKUPS    = 20;
+
+    /* What is kept: the newest few for "undo the last hour", then one a day for a
+       month, then one a month for a year. The newest few on their own cover only
+       a busy afternoon, which is no help to someone who notices on Friday. */
+    static final int KEEP_BACKUPS = 20;
+    static final int KEEP_DAYS    = 31;
+    static final int KEEP_MONTHS  = 12;
 
     private final File dir;
 
@@ -33,7 +42,10 @@ class Ledger {
     File file()       { return new File(dir, "state.json"); }
     File backupDir()  { return new File(dir, "backups"); }
 
-    /** The stored ledger, or "" when there is none yet or it cannot be read. */
+    /**
+     * The stored ledger, or "" when there is none yet or it cannot be read. The
+     * two are told apart by info(): bytes above zero means it was there.
+     */
     String load() {
         try {
             File f = file();
@@ -74,31 +86,75 @@ class Ledger {
     /** Where the ledger is and when it was last written, for the app to show. */
     String info() {
         File f = file();
-        File[] bs = backupDir().listFiles();
-        return "{\"mode\":\"file\",\"path\":\"" + f.getAbsolutePath()
-                + "\",\"bytes\":" + (f.exists() ? f.length() : 0)
+        return "{\"mode\":\"file\",\"bytes\":" + (f.exists() ? f.length() : 0)
                 + ",\"savedAt\":" + (f.exists() ? f.lastModified() : 0)
-                + ",\"backups\":" + (bs == null ? 0 : bs.length) + "}";
+                + ",\"backups\":" + backups().length + "}";
     }
 
+    /* ---------- backups ---------- */
+
+    /** The copies on hand, newest first: [{"name":…,"at":ms,"bytes":n}, …] */
+    String listBackups() {
+        StringBuilder out = new StringBuilder("[");
+        for (File b : backups()) {
+            if (out.length() > 1) out.append(',');
+            out.append("{\"name\":\"").append(b.getName())
+               .append("\",\"at\":").append(b.lastModified())
+               .append(",\"bytes\":").append(b.length()).append('}');
+        }
+        return out.append(']').toString();
+    }
+
+    /** One copy's contents, or "" if there is no such copy. */
+    String loadBackup(String name) {
+        // Matched against the folder's own listing, so a name from the page can
+        // never reach outside it.
+        for (File b : backups()) {
+            if (b.getName().equals(name)) {
+                try { return read(b); } catch (Exception e) { return ""; }
+            }
+        }
+        return "";
+    }
+
+    /** Copy the ledger now, whatever the schedule says: before a restore, or an upgrade. */
+    boolean snapshot() { return file().exists() && copyToBackups(file()); }
+
     /**
-     * Keep a thinned history. Saving happens on every edit, so copying each time
-     * would fill the disk with a hundred versions of one afternoon; one every
-     * ten minutes spans weeks in the same space.
+     * Move a ledger that will not parse out of the way. The next save would
+     * otherwise write over it, and with it the only chance of a repair.
      */
+    boolean setAside() {
+        File f = file();
+        return f.exists() && f.renameTo(new File(dir, "damaged-" + stamp() + ".json"));
+    }
+
+    /** Backup files only, newest first. Never null. */
+    private File[] backups() {
+        File[] all = backupDir().listFiles((d, n) -> n.matches("[A-Za-z0-9._-]+\\.json"));
+        if (all == null) return new File[0];
+        Arrays.sort(all, (a, b) -> {
+            int byTime = Long.compare(b.lastModified(), a.lastModified());
+            return byTime != 0 ? byTime : b.getName().compareTo(a.getName());
+        });
+        return all;
+    }
+
     private void rotateBackup(File state) {
         if (!state.exists()) return;
+        File[] have = backups();
+        if (have.length > 0 && now() - have[0].lastModified() < BACKUP_EVERY_MS) return;
+        copyToBackups(state);
+    }
+
+    /** A missing backup must never stop the save that follows it, so this only reports. */
+    private boolean copyToBackups(File state) {
         try {
             File bdir = backupDir();
-            if (!bdir.exists() && !bdir.mkdirs()) return;
+            if (!bdir.exists() && !bdir.mkdirs()) return false;
 
-            File[] existing = bdir.listFiles();
-            long newest = 0;
-            if (existing != null) for (File b : existing) newest = Math.max(newest, b.lastModified());
-            if (now() - newest < BACKUP_EVERY_MS) return;
-
-            String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date(now()));
-            File out = new File(bdir, "state-" + stamp + ".json");
+            File out = new File(bdir, "state-" + stamp() + ".json");
+            for (int i = 2; out.exists(); i++) out = new File(bdir, "state-" + stamp() + "-" + i + ".json");
             FileOutputStream os = new FileOutputStream(out);
             try {
                 os.write(read(state).getBytes(StandardCharsets.UTF_8));
@@ -106,17 +162,31 @@ class Ledger {
                 os.close();
             }
             out.setLastModified(now());
-
-            File[] all = bdir.listFiles();
-            if (all != null && all.length > KEEP_BACKUPS) {
-                Arrays.sort(all, new Comparator<File>() {
-                    public int compare(File a, File b) { return Long.compare(b.lastModified(), a.lastModified()); }
-                });
-                for (int i = KEEP_BACKUPS; i < all.length; i++) all[i].delete();
-            }
+            prune();
+            return true;
         } catch (Exception e) {
-            // A missing backup must never stop the save that follows it.
+            return false;
         }
+    }
+
+    private void prune() {
+        Set<String> days = new HashSet<>(), months = new HashSet<>();
+        File[] all = backups();
+        for (int i = 0; i < all.length; i++) {
+            String day = utc("yyyyMMdd", all[i].lastModified()), month = day.substring(0, 6);
+            boolean keep = i < KEEP_BACKUPS;
+            if (!days.contains(day) && days.size() < KEEP_DAYS) { days.add(day); keep = true; }
+            if (!months.contains(month) && months.size() < KEEP_MONTHS) { months.add(month); keep = true; }
+            if (!keep) all[i].delete();
+        }
+    }
+
+    private String stamp() { return utc("yyyyMMdd-HHmmss", now()); }
+
+    private static String utc(String pattern, long at) {
+        SimpleDateFormat f = new SimpleDateFormat(pattern, Locale.US);
+        f.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return f.format(new Date(at));
     }
 
     /** Overridable so the backup schedule can be exercised without waiting. */

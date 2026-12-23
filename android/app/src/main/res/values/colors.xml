@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="abyss">#06121C</color>
-    <color name="hull">#0A1A26</color>
-    <color name="signal">#FFB000</color>
+    <!-- Kept in step with the day tokens in app/css/app.css -->
+    <color name="bulkhead">#D7E2D9</color>
+    <color name="plate">#124535</color>
+    <color name="ink">#13211B</color>
 </resources>

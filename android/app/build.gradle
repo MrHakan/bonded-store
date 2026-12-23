@@ -1,10 +1,9 @@
 plugins { id "com.android.application" }
 
-// A tagged release passes its version in (-PappVersionName=1.2.3); a plain
-// local build just gets 1.0. versionCode has to rise with every release
-// Android is asked to install over the last one, so it is derived from the
-// tag rather than typed: 1.2.3 -> 10203.
-def vName = (project.findProperty("appVersionName") ?: "1.0").toString()
+// CI passes the version in (-PappVersionName=2.0.0 -PappVersionCode=...); a plain
+// local build just gets "dev". versionCode has to rise with every release Android
+// is asked to install over the last one. CI uses a clock for it: see build.yml.
+def vName = (project.findProperty("appVersionName") ?: "dev").toString()
 def vCode = (project.findProperty("appVersionCode") ?: "1").toString().toInteger()
 
 // Release signing comes from the environment, so the key itself never lands
@@ -27,7 +26,7 @@ android {
 
     // The web app is the single source of truth in ../../app. Copy it in at
     // build time rather than keeping a second copy under version control.
-    sourceSets.main.assets.srcDirs += "$buildDir/webassets"
+    sourceSets.main.assets.srcDirs += layout.buildDirectory.dir("webassets")
 
     signingConfigs {
         release {
@@ -57,9 +56,10 @@ android {
     }
 }
 
-tasks.register("copyWebApp", Copy) {
+// Sync, not Copy: a file deleted from app/ must not live on in the APK.
+tasks.register("copyWebApp", Sync) {
     from rootProject.file("../app")
-    into "$buildDir/webassets/www"
+    into layout.buildDirectory.dir("webassets/www")
 }
 tasks.named("preBuild") { dependsOn "copyWebApp" }
 

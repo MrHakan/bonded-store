@@ -40,7 +40,13 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      TAG: ${{ needs.build.outputs.tag }}
+      CHANNEL: ${{ needs.build.outputs.channel }}
+      APK: ${{ needs.build.outputs.apk }}
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: bonded-store-apk
@@ -49,17 +55,35 @@ jobs:
       # publish to, and the build is stamped as a development one.
       - name: Refuse to publish a development build
         run: |
-          if [ "${{ needs.build.outputs.channel }}" = "dev" ] || [ -z "${{ needs.build.outputs.tag }}" ]; then
-            echo "::error::This is a development build (${{ needs.build.outputs.version }}) with no tag. Run this workflow on the 'release' tag or a version tag."
+          if [ "$CHANNEL" = "dev" ] || [ -z "$TAG" ]; then
+            echo "::error::This is a development build ($VERSION) with no tag. Run this workflow on the 'release' tag or a version tag."
             exit 1
           fi
-          echo "Publishing ${{ needs.build.outputs.version }} to tag '${{ needs.build.outputs.tag }}' (${{ needs.build.outputs.channel }})"
+          echo "Publishing $VERSION to tag '$TAG' ($CHANNEL)"
 
       - name: Check the APK arrived
+        run: ls -l "$APK" || { echo "::error::$APK is missing from the build"; exit 1; }
+
+      # What changed comes from CHANGELOG.md: the section named after the version,
+      # or the newest one for the tag that moves.
+      - name: Write the release notes
         run: |
-          test -f "${{ needs.build.outputs.apk }}" \
-            || { echo "::error::${{ needs.build.outputs.apk }} is missing from the build"; exit 1; }
-          ls -l "${{ needs.build.outputs.apk }}"
+          awk -v v="$VERSION" -v rolling="$CHANNEL" '
+            /^## / { if (on) exit; if (rolling == "rolling" || $2 == v) { on = 1; next } }
+            on' CHANGELOG.md > notes.md
+          cat >> notes.md <<END
+
+          ### Install
+
+          Download \`$APK\` onto the phone and open it. Android will ask you to allow installing from that source.
+
+          Install it **over** the version you have. Do not uninstall first: that erases the store's ledger.
+
+          Android 7.0 or newer. The camera is only used to read a product's label, and the app has no internet permission.
+
+          Built from \`$GITHUB_SHA\`.
+          END
+          cat notes.md
 
       - uses: softprops/action-gh-release@v2
         with:
@@ -67,17 +91,4 @@ jobs:
           name: ${{ needs.build.outputs.title }}
           files: ${{ needs.build.outputs.apk }}
           make_latest: true
-          # A moving tag has no span to generate notes over — the same tag would
-          # be asked what changed since itself.
-          generate_release_notes: ${{ needs.build.outputs.channel == 'version' }}
-          body: |
-            **Install:** download `${{ needs.build.outputs.apk }}` onto the phone and open it.
-            Android will ask you to allow installing from that source.
-
-            Install it *over* the previous version — uninstalling erases the
-            store's ledger.
-
-            Android 7.0 or newer. Camera permission is used only for reading a
-            product's QR label; the app has no internet permission.
-
-            Built from `${{ github.sha }}`.
+          body_path: notes.md
