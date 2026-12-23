@@ -6,7 +6,8 @@
 
    Android 7's factory WebView is Chrome 51. So no grid, no flex gap, no inset,
    no sticky: the shell is a flex column and spacing is margins. Anything newer
-   sits behind a fallback. */
+   sits behind a fallback. It cannot read WOFF2 either, and gets Android's own
+   condensed face instead. */
 
 @font-face{font-family:"Barlow SC";font-weight:500;font-display:swap;src:url(../fonts/barlow-semi-condensed-latin-500-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:"Barlow SC";font-weight:500;font-display:swap;src:url(../fonts/barlow-semi-condensed-latin-ext-500-normal.woff2) format("woff2");unicode-range:U+0100-02BA,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0}
@@ -22,8 +23,8 @@
   --brass:#7A5600; --brass-plate:#6B4C06; --brass-plate-2:#553C04; --brass-fill:#C08F1E;
   --go:#F26A1B; --go-press:#DB5A0E; --on-go:#1D0D03;
   --bad:#A5231F; --bad-wash:#F6E3DF; --warn-wash:#F5EBCF; --veil:rgba(12,24,18,.52);
-  --body:"Barlow SC","Roboto Condensed",Roboto,"Segoe UI",sans-serif;
-  --fig:"Barlow C","Roboto Condensed",Roboto,"Segoe UI",sans-serif;
+  --body:"Barlow SC","Roboto Condensed",sans-serif-condensed,Roboto,"Segoe UI",sans-serif;
+  --fig:"Barlow C","Roboto Condensed",sans-serif-condensed,Roboto,"Segoe UI",sans-serif;
 }
 :root[data-look=night]{
   --wall:#0D1512; --panel:#16211C; --press:#1F2D26; --rule:#28382F; --edge:#5C7467;

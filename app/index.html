@@ -50,7 +50,8 @@
 <div id="ask" class="veil"><div class="box" role="alertdialog" aria-modal="true" aria-labelledby="askTitle" tabindex="-1"></div></div>
 
 <div id="scan" role="dialog" aria-modal="true" aria-label="Scan a label">
-  <video id="scanVid" playsinline muted></video>
+  <!-- A blank poster, or old WebViews draw a grey play button here. -->
+  <video id="scanVid" playsinline muted poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
   <div class="scan-frame" aria-hidden="true"></div>
   <div class="scan-foot">
     <p id="scanSay" role="status"></p>
