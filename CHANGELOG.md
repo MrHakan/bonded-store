@@ -43,7 +43,7 @@ Everything has been rebuilt except the ledger file, which opens as it is. Instal
 ### And
 
 - A new look, with a day and a night version.
-- It starts on Android 7 phones that have never updated their browser. The old page could not load there.
+- It starts on Android 7 phones that have never updated their browser. The old page could not load there. That browser cannot open the camera, so there is no Scan button until Android System WebView is updated.
 - The camera is asked for when you first scan, not when the app first opens.
 
 ## 1.0.0

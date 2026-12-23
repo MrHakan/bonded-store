@@ -221,7 +221,8 @@ tests/               and tests/on-device.sh, which CI runs on real Androids
 
 **Android 7 is the floor, and its own WebView is Chrome 51.** A phone that never goes
 online still has it, so the page is ES2015 with no grid, flex gap or sticky. `npm test`
-fails on anything newer.
+fails on anything newer. That WebView has no camera access, so the Scan button is
+hidden there, and the type is Roboto because it cannot read the bundled font.
 
 ## What the app may do
 
